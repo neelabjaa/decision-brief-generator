@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Decision Brief Generator — prototype</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Turn raw data into an executive decision brief: findings, driver hypotheses and prioritised actions.">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.0/dist/chart.umd.js" integrity="sha384-iU8HYtnGQ8Cy4zl7gbNMOhsDTTKX02BTXptVP/vqAWIaTfM7isw76iyZCsjL2eVi" crossorigin="anonymous"></script>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #ffffff;
+  --panel: #fbfaf9;
+  --border: #e6e2dd;
+  --border-strong: #d4cec7;
+  --text: #1c1917;
+  --muted: #6b6560;
+  --faint: #9a938c;
+  --accent: #b4532a;
+  --accent-soft: #fdf3ee;
+  --green: #2f6f4e;
+  --green-soft: #eef6f1;
+  --amber: #8a5a10;
+  --amber-soft: #fdf5e7;
+  --red: #a3372c;
+  --red-soft: #fdf0ee;
+  --blue: #2c5a8a;
+  --blue-soft: #eff4fa;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+  font-size: 14px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+.wrap { max-width: 900px; margin: 0 auto; padding: 28px 24px 80px; }
+
+/* ---------- header ---------- */
+.masthead { border-bottom: 2px solid var(--text); padding-bottom: 14px; margin-bottom: 24px; }
+.masthead h1 { margin: 0 0 4px; font-size: 25px; letter-spacing: -0.02em; font-weight: 640; }
+.masthead p { margin: 0; color: var(--muted); font-size: 13px; }
+
+/* ---------- setup panel ---------- */
+.panel {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  padding: 18px;
+  margin-bottom: 18px;
+}
+.panel h2 {
+  margin: 0 0 12px;
+  font-size: 11px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--faint);
+  font-weight: 600;
+}
+.drop {
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 9px;
+  background: #fff;
+  padding: 26px 18px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color .15s, background .15s;
+}
+.drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+.drop-title { font-weight: 600; font-size: 14px; margin-bottom: 3px; }
+.drop-sub { color: var(--muted); font-size: 12.5px; }
+input[type=file] { display: none; }
+
+.files { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+.file-row {
+  display: flex; align-items: center; gap: 10px;
+  background: #fff; border: 1px solid var(--border);
+  border-radius: 7px; padding: 8px 11px; font-size: 13px;
+}
+.file-row .nm { font-weight: 560; }
+.file-row .meta { color: var(--muted); font-size: 12px; margin-left: auto; }
+.file-row .rm { cursor: pointer; color: var(--faint); font-size: 16px; line-height: 1; padding: 0 2px; }
+.file-row .rm:hover { color: var(--red); }
+.file-row.bad { border-color: #e8c9c4; background: var(--red-soft); }
+
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+label.fld { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; font-weight: 560; }
+input[type=text], select, textarea {
+  width: 100%; font: inherit; font-size: 13px;
+  border: 1px solid var(--border-strong); border-radius: 7px;
+  padding: 8px 10px; background: #fff; color: var(--text);
+}
+textarea { resize: vertical; min-height: 62px; }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+
+.actions { display: flex; gap: 9px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
+button {
+  font: inherit; font-size: 13px; font-weight: 570;
+  border-radius: 7px; padding: 9px 16px; cursor: pointer;
+  border: 1px solid var(--border-strong); background: #fff; color: var(--text);
+  transition: background .12s, border-color .12s;
+}
+button:hover:not(:disabled) { background: #f4f1ee; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary:hover:not(:disabled) { background: #9c4523; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+.hint { color: var(--faint); font-size: 12px; }
+
+/* ---------- status ---------- */
+.status { display: none; align-items: center; gap: 9px; margin-top: 14px; font-size: 13px; color: var(--muted); }
+.status.on { display: flex; }
+.spin {
+  width: 13px; height: 13px; border-radius: 50%;
+  border: 2px solid var(--border-strong); border-top-color: var(--accent);
+  animation: sp .7s linear infinite;
+}
+@keyframes sp { to { transform: rotate(360deg); } }
+.err {
+  display: none; margin-top: 14px; padding: 11px 13px; border-radius: 8px;
+  background: var(--red-soft); border: 1px solid #e8c9c4; color: var(--red); font-size: 13px;
+}
+.err.on { display: block; }
+
+/* ---------- brief ---------- */
+#brief { display: none; }
+#brief.on { display: block; }
+.brief-head { border-bottom: 2px solid var(--text); padding-bottom: 12px; margin: 30px 0 22px; }
+.kicker { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); font-weight: 650; margin-bottom: 5px; }
+.brief-head h2 { margin: 0 0 5px; font-size: 21px; letter-spacing: -0.015em; }
+.brief-head .sub { color: var(--muted); font-size: 12.5px; }
+
+section.blk { margin-bottom: 26px; }
+section.blk > h3 {
+  font-size: 11px; letter-spacing: .09em; text-transform: uppercase;
+  color: var(--faint); font-weight: 600; margin: 0 0 10px;
+  border-bottom: 1px solid var(--border); padding-bottom: 6px;
+}
+.lede { font-size: 15px; line-height: 1.6; margin: 0; }
+
+.findings { list-style: none; margin: 0; padding: 0; }
+.findings li { padding: 9px 0 9px 20px; border-bottom: 1px solid var(--border); position: relative; }
+.findings li:last-child { border-bottom: none; }
+.findings li::before { content: "—"; position: absolute; left: 0; color: var(--accent); font-weight: 700; }
+.findings li .ev { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.metric { border: 1px solid var(--border); border-radius: 9px; padding: 12px 13px; background: var(--panel); }
+.metric .lbl { font-size: 11.5px; color: var(--muted); margin-bottom: 3px; }
+.metric .val { font-size: 19px; font-weight: 640; letter-spacing: -0.02em; }
+.metric .dlt { font-size: 12px; font-weight: 600; margin-top: 2px; }
+.dlt.up { color: var(--green); }
+.dlt.down { color: var(--red); }
+.dlt.flat { color: var(--muted); }
+
+.chartbox { height: 240px; border: 1px solid var(--border); border-radius: 9px; padding: 12px; background: #fff; }
+
+.act {
+  border: 1px solid var(--border); border-left: 3px solid var(--border-strong);
+  border-radius: 8px; padding: 13px 15px; margin-bottom: 10px; background: #fff;
+  break-inside: avoid;
+}
+.act.p-high { border-left-color: var(--red); }
+.act.p-medium { border-left-color: var(--amber); }
+.act.p-low { border-left-color: var(--blue); }
+.act-top { display: flex; align-items: baseline; gap: 9px; margin-bottom: 5px; flex-wrap: wrap; }
+.act-n { font-size: 12px; color: var(--faint); font-weight: 650; }
+.act-t { font-weight: 620; font-size: 14.5px; flex: 1; min-width: 220px; }
+.chip {
+  font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase; font-weight: 650;
+  padding: 2.5px 8px; border-radius: 20px; white-space: nowrap;
+}
+.chip.p-high { background: var(--red-soft); color: var(--red); }
+.chip.p-medium { background: var(--amber-soft); color: var(--amber); }
+.chip.p-low { background: var(--blue-soft); color: var(--blue); }
+.act-why { color: var(--muted); font-size: 13px; margin-bottom: 9px; }
+.act-meta { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; border-top: 1px solid var(--border); padding-top: 8px; }
+.act-meta div span { color: var(--faint); }
+
+.risks { list-style: none; margin: 0; padding: 0; }
+.risks li { padding: 7px 0 7px 20px; position: relative; font-size: 13.5px; border-bottom: 1px solid var(--border); }
+.risks li:last-child { border-bottom: none; }
+.risks li::before { content: "!"; position: absolute; left: 4px; color: var(--amber); font-weight: 750; }
+
+table.watch { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.watch th {
+  text-align: left; font-size: 11px; letter-spacing: .07em; text-transform: uppercase;
+  color: var(--faint); font-weight: 600; padding: 0 10px 7px 0; border-bottom: 1px solid var(--border-strong);
+}
+table.watch td { padding: 8px 10px 8px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+
+details.prof { margin-top: 4px; }
+details.prof summary { cursor: pointer; font-size: 12.5px; color: var(--muted); padding: 6px 0; }
+details.prof pre {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+  padding: 12px; font-size: 11.5px; overflow-x: auto; max-height: 320px; margin: 6px 0 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted);
+}
+.foot { margin-top: 30px; padding-top: 12px; border-top: 1px solid var(--border); color: var(--faint); font-size: 11.5px; }
+
+
+.banner {
+  border: 1px solid #e6dcc9; background: #fdfaf2; border-radius: 9px;
+  padding: 11px 14px; margin-bottom: 18px; font-size: 12.5px; color: #6b5f45;
+}
+.banner b { color: #4a4132; }
+.keyrow { display: grid; grid-template-columns: 1fr auto; gap: 9px; align-items: end; }
+.keynote { font-size: 11.5px; color: var(--faint); margin-top: 7px; line-height: 1.5; }
+.tag { display:inline-block; font-size:10.5px; letter-spacing:.05em; text-transform:uppercase; font-weight:650;
+  padding:2.5px 8px; border-radius:20px; background:var(--amber-soft); color:var(--amber); margin-left:8px; vertical-align:middle; }
+@media (max-width: 620px) { .grid2, .keyrow { grid-template-columns: 1fr; } }
+
+/* ---------- print ---------- */
+@media print {
+  @page { margin: 18mm 16mm; }
+  body { font-size: 11pt; }
+  .wrap { max-width: none; padding: 0; }
+  .noprint, .masthead { display: none !important; }
+  .brief-head { margin-top: 0; }
+  section.blk { break-inside: avoid; margin-bottom: 18px; }
+  .chartbox { height: 190px; }
+  details.prof { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="masthead noprint">
+    <h1>Decision Brief Generator</h1>
+    <p>Drop in raw data. Get a structured brief: what happened, why it matters, and what to do about it.</p>
+  </div>
+
+  <div class="banner noprint">
+    <b>Prototype.</b> Your files are parsed entirely in this browser tab and never uploaded. Only a compact statistical
+    summary — column types, distributions, trends — is sent for analysis, and only if you supply an API key below.
+    Without a key you can still explore the full interface and view a worked sample brief.
+  </div>
+
+  <div class="panel noprint" id="setup">
+    <h2>1 &nbsp;·&nbsp; Data</h2>
+    <div class="drop" id="drop">
+      <div class="drop-title">Drop CSV or TSV files here</div>
+      <div class="drop-sub">or click to browse &nbsp;·&nbsp; multiple files welcome &nbsp;·&nbsp; nothing leaves this view except a compact statistical summary</div>
+    </div>
+    <input type="file" id="picker" accept=".csv,.tsv,.txt,.xlsx,.xls,.pdf" multiple>
+    <div class="files" id="files"></div>
+
+    <h2 style="margin-top:20px">2 &nbsp;·&nbsp; Context</h2>
+    <label class="fld" for="ctx">What is this data, and what decision are you trying to make?</label>
+    <textarea id="ctx" placeholder="e.g. Monthly inbound demo bookings by channel for FY26. We're deciding where to put next quarter's demand-gen budget."></textarea>
+    <div class="grid2">
+      <div>
+        <label class="fld" for="aud">Audience</label>
+        <select id="aud">
+          <option>Executive team</option>
+          <option>Board / investors</option>
+          <option>Functional team leads</option>
+          <option>Just me</option>
+        </select>
+      </div>
+      <div>
+        <label class="fld" for="horiz">Decision horizon</label>
+        <select id="horiz">
+          <option>This week</option>
+          <option selected>This month</option>
+          <option>This quarter</option>
+          <option>This year</option>
+        </select>
+      </div>
+    </div>
+
+    <h2 style="margin-top:20px">3 &nbsp;·&nbsp; Analysis <span class="tag">optional</span></h2>
+    <div class="keyrow">
+      <div>
+        <label class="fld" for="key">Anthropic API key — for live generation</label>
+        <input type="password" id="key" placeholder="sk-ant-..." autocomplete="off" spellcheck="false">
+      </div>
+      <button id="forget" title="Clear the key from memory">Clear</button>
+    </div>
+    <div class="keynote">
+      Held in this tab's memory only — never stored, never logged, never sent anywhere but Anthropic's API.
+      It is gone the moment you close the tab. Get one at <b>console.anthropic.com</b>. Leave blank to browse the sample brief instead.
+    </div>
+
+    <div class="actions">
+      <button class="primary" id="go" disabled>Generate brief</button>
+      <button id="sample">View sample brief</button>
+      <button id="demo">Load sample data</button>
+      <span class="hint" id="hint">Add at least one CSV to begin.</span>
+    </div>
+    <div class="status" id="status"><div class="spin"></div><span id="statusTxt">Working…</span></div>
+    <div class="err" id="err"></div>
+  </div>
+
+  <div id="brief"></div>
+
+  <div class="actions noprint" id="exports" style="display:none">
+    <button class="primary" onclick="window.print()">Save as PDF</button>
+    <button onclick="dlMarkdown()">Download Markdown</button>
+    <button onclick="copyMarkdown()">Copy Markdown</button>
+    <button onclick="run()">Regenerate</button>
+    <span class="hint">For a formatted .docx, download the Markdown and hand it back to Claude in chat.</span>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+   Decision Brief Generator
+   1. parse  → CSV/TSV to rows
+   2. profile → compact statistical fingerprint (this is what
+                gets sent to the model, never the raw rows in bulk)
+   3. analyse → Anthropic API returns a structured brief as JSON
+   4. render  → on-screen + print/markdown export
+   ============================================================ */
+
+const S = { files: [], brief: null, chart: null, profiles: [] };
+const $ = id => document.getElementById(id);
+
+/* ---------- 1. parsing ---------- */
+
+function detectDelim(text) {
+  const line = text.split(/\r?\n/).find(l => l.trim().length) || '';
+  const counts = { ',': 0, '\t': 0, ';': 0, '|': 0 };
+  let q = false;
+  for (const ch of line) {
+    if (ch === '"') q = !q;
+    else if (!q && ch in counts) counts[ch]++;
+  }
+  return Object.keys(counts).reduce((a, b) => counts[b] > counts[a] ? b : a, ',');
+}
+
+function parseDelimited(text, delim) {
+  const rows = [];
+  let row = [], field = '', q = false, i = 0;
+  text = text.replace(/^﻿/, '');
+  while (i < text.length) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') {
+        if (text[i + 1] === '"') { field += '"'; i += 2; continue; }
+        q = false; i++; continue;
+      }
+      field += c; i++; continue;
+    }
+    if (c === '"') { q = true; i++; continue; }
+    if (c === delim) { row.push(field); field = ''; i++; continue; }
+    if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(field); rows.push(row); row = []; field = ''; i++; continue;
+    }
+    field += c; i++;
+  }
+  if (field.length || row.length) { row.push(field); rows.push(row); }
+  return rows.filter(r => r.some(v => v.trim() !== ''));
+}
+
+/* ---------- 2. profiling ---------- */
+
+const NUM_RE = /^-?[$€£₹]?\s?-?[\d,]*\.?\d+\s?%?$/;
+
+function toNum(v) {
+  if (v == null) return null;
+  const s = String(v).trim().replace(/[$€£₹,\s]/g, '').replace(/%$/, '');
+  if (s === '' || !/\d/.test(s)) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+function toDate(v) {
+  const s = String(v || '').trim();
+  if (s.length < 6 || s.length > 30) return null;
+  if (!/[-/]|\d{4}/.test(s)) return null;
+  if (/^\d+$/.test(s) && s.length !== 8) return null;   // bare integers aren't dates
+  const t = Date.parse(s);
+  return Number.isFinite(t) ? new Date(t) : null;
+}
+
+function inferType(vals) {
+  const nonEmpty = vals.filter(v => v !== '' && v != null);
+  if (!nonEmpty.length) return 'empty';
+  const sample = nonEmpty.slice(0, 250);
+  const nums = sample.filter(v => NUM_RE.test(String(v).trim())).length;
+  if (nums / sample.length > 0.85) return 'number';
+  const dates = sample.filter(v => toDate(v)).length;
+  if (dates / sample.length > 0.85) return 'date';
+  const uniq = new Set(nonEmpty.map(v => String(v).toLowerCase()));
+  if (uniq.size <= 2 && [...uniq].every(u => ['true','false','yes','no','0','1','y','n'].includes(u))) return 'boolean';
+  return 'text';
+}
+
+function stats(nums) {
+  if (!nums.length) return null;
+  const s = [...nums].sort((a, b) => a - b);
+  const sum = s.reduce((a, b) => a + b, 0);
+  const q = p => s[Math.min(s.length - 1, Math.floor(p * (s.length - 1)))];
+  return {
+    min: s[0], max: s[s.length - 1], sum,
+    mean: +(sum / s.length).toFixed(4),
+    median: q(0.5), p25: q(0.25), p75: q(0.75)
+  };
+}
+
+function profileTable(name, rows) {
+  const header = rows[0].map((h, i) => (h || '').trim() || `column_${i + 1}`);
+  const body = rows.slice(1);
+  const cols = header.map((h, i) => {
+    const raw = body.map(r => (r[i] ?? '').trim());
+    const nonEmpty = raw.filter(v => v !== '');
+    const type = inferType(raw);
+    const col = {
+      name: h, type,
+      rows: raw.length,
+      missing_pct: raw.length ? +(100 * (raw.length - nonEmpty.length) / raw.length).toFixed(1) : 0,
+      distinct: new Set(nonEmpty).size
+    };
+    if (type === 'number') {
+      const nums = nonEmpty.map(toNum).filter(n => n !== null);
+      col.stats = stats(nums);
+      col._nums = nums;
+    } else if (type === 'date') {
+      const ds = nonEmpty.map(toDate).filter(Boolean).sort((a, b) => a - b);
+      if (ds.length) col.range = [ds[0].toISOString().slice(0, 10), ds[ds.length - 1].toISOString().slice(0, 10)];
+    } else {
+      const freq = {};
+      nonEmpty.forEach(v => freq[v] = (freq[v] || 0) + 1);
+      col.top_values = Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 6)
+        .map(([v, c]) => ({ value: v.length > 60 ? v.slice(0, 60) + '…' : v, count: c }));
+    }
+    return col;
+  });
+
+  const p = {
+    file: name,
+    row_count: body.length,
+    column_count: header.length,
+    columns: cols.map(({ _nums, ...c }) => c),
+    sample_rows: body.slice(0, 5).map(r => Object.fromEntries(header.map((h, i) => [h, r[i] ?? '']))),
+    trends: []
+  };
+
+  // period-over-period on any date × numeric pair
+  const dateCol = cols.findIndex(c => c.type === 'date');
+  if (dateCol >= 0) {
+    const numCols = cols.map((c, i) => ({ c, i })).filter(x => x.c.type === 'number');
+    for (const { c, i } of numCols.slice(0, 4)) {
+      const pts = body.map(r => ({ d: toDate(r[dateCol]), v: toNum(r[i]) }))
+        .filter(x => x.d && x.v !== null)
+        .sort((a, b) => a.d - b.d);
+      if (pts.length < 4) continue;
+      const spanDays = (pts[pts.length - 1].d - pts[0].d) / 864e5;
+      const bucket = spanDays > 730 ? 'year' : spanDays > 120 ? 'month' : spanDays > 21 ? 'week' : 'day';
+      const key = d => bucket === 'year' ? String(d.getUTCFullYear())
+        : bucket === 'month' ? d.toISOString().slice(0, 7)
+        : bucket === 'week' ? (() => { const t = new Date(d); t.setUTCDate(t.getUTCDate() - t.getUTCDay()); return t.toISOString().slice(0, 10); })()
+        : d.toISOString().slice(0, 10);
+      const agg = {};
+      pts.forEach(x => agg[key(x.d)] = (agg[key(x.d)] || 0) + x.v);
+      const series = Object.entries(agg).sort((a, b) => a[0] < b[0] ? -1 : 1);
+      if (series.length < 3) continue;
+      const last = series[series.length - 1][1], prev = series[series.length - 2][1];
+      const h = Math.floor(series.length / 2);
+      const firstHalf = series.slice(0, h).reduce((a, x) => a + x[1], 0) / h;
+      const secondHalf = series.slice(h).reduce((a, x) => a + x[1], 0) / (series.length - h);
+      p.trends.push({
+        metric: c.name, date_column: cols[dateCol].name, bucket,
+        series: series.map(([k, v]) => ({ period: k, value: +v.toFixed(3) })),
+        latest_period: series[series.length - 1][0],
+        latest_value: +last.toFixed(3),
+        prior_value: +prev.toFixed(3),
+        change_vs_prior_pct: prev ? +(100 * (last - prev) / Math.abs(prev)).toFixed(1) : null,
+        first_half_avg: +firstHalf.toFixed(3),
+        second_half_avg: +secondHalf.toFixed(3),
+        trend_shift_pct: firstHalf ? +(100 * (secondHalf - firstHalf) / Math.abs(firstHalf)).toFixed(1) : null
+      });
+    }
+  }
+
+  // segment breakdown: low-cardinality text column × first numeric column
+  const segCol = cols.findIndex(c => c.type === 'text' && c.distinct > 1 && c.distinct <= 15);
+  const valCol = cols.findIndex(c => c.type === 'number');
+  if (segCol >= 0 && valCol >= 0) {
+    const agg = {};
+    body.forEach(r => {
+      const k = (r[segCol] ?? '').trim(); const v = toNum(r[valCol]);
+      if (k && v !== null) { agg[k] = agg[k] || { sum: 0, n: 0 }; agg[k].sum += v; agg[k].n++; }
+    });
+    const total = Object.values(agg).reduce((a, x) => a + x.sum, 0);
+    p.segments = {
+      dimension: cols[segCol].name, measure: cols[valCol].name,
+      breakdown: Object.entries(agg).sort((a, b) => b[1].sum - a[1].sum).slice(0, 12).map(([k, x]) => ({
+        segment: k, total: +x.sum.toFixed(2), rows: x.n,
+        share_pct: total ? +(100 * x.sum / total).toFixed(1) : null
+      }))
+    };
+  }
+  return p;
+}
+
+/* ---------- 3. analysis ---------- */
+
+const MODEL = 'claude-sonnet-5';
+
+/* Calls Anthropic's API directly from the browser using a key the viewer
+   supplies. The key lives in a JS variable for the life of the tab and is
+   never persisted, logged, or transmitted to any origin but api.anthropic.com. */
+async function callModel(prompt, profiles) {
+  const key = ($('key').value || '').trim();
+  if (!key) {
+    throw new Error('no API key — paste one in step 3, or press "View sample brief" to see a worked example');
+  }
+  const body = {
+    model: MODEL,
+    max_tokens: 4000,
+    messages: [{ role: 'user', content: prompt + '\n\nDATA PROFILES:\n' + JSON.stringify(profiles) }]
+  };
+  let r;
+  try {
+    r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': key,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      },
+      body: JSON.stringify(body)
+    });
+  } catch (e) {
+    throw new Error('network request failed — check your connection');
+  }
+  if (!r.ok) {
+    let detail = '';
+    try { detail = (await r.json())?.error?.message || ''; } catch (_) {}
+    if (r.status === 401) throw new Error('API key was rejected (401). Check the key and try again.');
+    if (r.status === 429) throw new Error('rate limited (429). Wait a moment and retry.');
+    throw new Error(`API returned ${r.status}${detail ? ' — ' + detail : ''}`);
+  }
+  const j = await r.json();
+  const text = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
+  if (!text) throw new Error('empty response from the model');
+  return text;
+}
+
+
+
+function buildPrompt(profiles, ctx, aud, horiz) {
+  return `You are a senior business analyst writing a decision brief for: ${aud}. Decision horizon: ${horiz}.
+
+USER CONTEXT: ${ctx || '(none given — infer what the data represents from column names and values)'}
+
+You are given STATISTICAL PROFILES of the uploaded data (not the raw rows): column types, distributions, missing-data rates, period-over-period trends, and segment breakdowns. Reason only from these numbers. Every claim you make must be traceable to a figure in the profile.
+
+Rules:
+- Quantify. "Bookings fell 23% MoM (412 → 317)" not "bookings declined."
+- Separate what the data SHOWS from what you INFER. Label inferences as hypotheses.
+- If the data cannot support a conclusion, say so in "limitations" rather than guessing.
+- Recommended actions must be specific and executable within the stated horizon. No "consider exploring."
+- Do not invent numbers, dates, dimensions, or business facts that are absent from the profile.
+
+Return ONLY valid JSON, no prose, no markdown fences, matching this schema exactly:
+{
+  "title": "short specific brief title",
+  "situation": "2-4 sentence executive summary a busy reader could act on alone",
+  "headline_metrics": [{"label":"","value":"","delta":"e.g. +12% vs prior month or empty string","direction":"up|down|flat"}],
+  "findings": [{"finding":"one sentence","evidence":"the specific figures from the profile that support it"}],
+  "drivers": [{"hypothesis":"likely cause","confidence":"high|medium|low","how_to_verify":"the concrete check that would confirm or kill this"}],
+  "actions": [{"action":"imperative, specific","rationale":"why, tied to a finding","owner":"suggested role","priority":"high|medium|low","effort":"low|medium|high","expected_impact":"quantified where possible","by_when":"within the decision horizon"}],
+  "limitations": ["what this data cannot tell you, data-quality caveats"],
+  "watchlist": [{"metric":"","why":"","threshold":"the value that should trigger a response"}]
+}
+
+Aim for 3-6 findings, 2-4 drivers, 3-5 actions, 2-4 limitations, 2-4 watchlist items.`;
+}
+
+function extractJSON(raw) {
+  let t = typeof raw === 'string' ? raw : (raw?.text ?? raw?.content ?? JSON.stringify(raw));
+  t = t.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a < 0 || b < 0) throw new Error('Model did not return JSON.');
+  return JSON.parse(t.slice(a, b + 1));
+}
+
+async function run() {
+  const usable = S.files.filter(f => f.ok);
+  if (!usable.length) return;
+  err('');
+  status(true, 'Profiling data…');
+  $('brief').classList.remove('on');
+  $('exports').style.display = 'none';
+
+  try {
+    S.profiles = usable.map(f => profileTable(f.name, f.rows));
+    status(true, 'Analysing and drafting the brief…');
+    const prompt = buildPrompt(S.profiles, $('ctx').value.trim(), $('aud').value, $('horiz').value);
+    const res = await callModel(prompt, S.profiles);
+    S.brief = extractJSON(res);
+    render();
+    status(false);
+    $('exports').style.display = 'flex';
+    $('brief').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  } catch (e) {
+    status(false);
+    err('Could not generate the brief: ' + (e?.message || e) + ' — try Regenerate, or add more context above.');
+  }
+}
+
+
+/* ---------- baked-in sample (no API key required) ---------- */
+const DEMO_PROFILE = [{"file":"demo-bookings-fy26.csv","row_count":60,"column_count":5,"columns":[{"name":"month","type":"date","rows":60,"missing_pct":0,"distinct":12,"range":["2026-01-01","2026-12-01"]},{"name":"channel","type":"text","rows":60,"missing_pct":0,"distinct":5,"top_values":[{"value":"Organic Search","count":12},{"value":"Paid Search","count":12},{"value":"Direct","count":12},{"value":"Referral","count":12},{"value":"Events","count":12}]},{"name":"demos_booked","type":"number","rows":60,"missing_pct":0,"distinct":35,"stats":{"min":7,"max":66,"sum":1792,"mean":29.8667,"median":26,"p25":16,"p75":44}},{"name":"spend_usd","type":"number","rows":60,"missing_pct":0,"distinct":44,"stats":{"min":420,"max":33800,"sum":593800,"mean":9896.6667,"median":2880,"p25":1440,"p75":20640}},{"name":"pipeline_usd","type":"number","rows":60,"missing_pct":0,"distinct":41,"stats":{"min":84000,"max":792000,"sum":23430000,"mean":390500,"median":357000,"p25":252000,"p75":528000}}],"sample_rows":[{"month":"2026-01-01","channel":"Organic Search","demos_booked":"66","spend_usd":"3960","pipeline_usd":"792000"},{"month":"2026-01-01","channel":"Paid Search","demos_booked":"34","spend_usd":"16320","pipeline_usd":"408000"},{"month":"2026-01-01","channel":"Direct","demos_booked":"24","spend_usd":"1440","pipeline_usd":"288000"},{"month":"2026-01-01","channel":"Referral","demos_booked":"18","spend_usd":"1080","pipeline_usd":"216000"},{"month":"2026-01-01","channel":"Events","demos_booked":"8","spend_usd":"10400","pipeline_usd":"168000"}],"trends":[{"metric":"demos_booked","date_column":"month","bucket":"month","series":[{"period":"2026-01","value":150},{"period":"2026-02","value":157},{"period":"2026-03","value":144},{"period":"2026-04","value":143},{"period":"2026-05","value":154},{"period":"2026-06","value":155},{"period":"2026-07","value":142},{"period":"2026-08","value":146},{"period":"2026-09","value":157},{"period":"2026-10","value":151},{"period":"2026-11","value":142},{"period":"2026-12","value":151}],"latest_period":"2026-12","latest_value":151,"prior_value":142,"change_vs_prior_pct":6.3,"first_half_avg":150.5,"second_half_avg":148.167,"trend_shift_pct":-1.6},{"metric":"spend_usd","date_column":"month","bucket":"month","series":[{"period":"2026-01","value":33200},{"period":"2026-02","value":44820},{"period":"2026-03","value":42000},{"period":"2026-04","value":37780},{"period":"2026-05","value":45460},{"period":"2026-06","value":54660},{"period":"2026-07","value":49340},{"period":"2026-08","value":47900},{"period":"2026-09","value":59320},{"period":"2026-10","value":63140},{"period":"2026-11","value":56800},{"period":"2026-12","value":59380}],"latest_period":"2026-12","latest_value":59380,"prior_value":56800,"change_vs_prior_pct":4.5,"first_half_avg":42986.667,"second_half_avg":55980,"trend_shift_pct":30.2},{"metric":"pipeline_usd","date_column":"month","bucket":"month","series":[{"period":"2026-01","value":1872000},{"period":"2026-02","value":2019000},{"period":"2026-03","value":1836000},{"period":"2026-04","value":1806000},{"period":"2026-05","value":1992000},{"period":"2026-06","value":2049000},{"period":"2026-07","value":1857000},{"period":"2026-08","value":1905000},{"period":"2026-09","value":2109000},{"period":"2026-10","value":2046000},{"period":"2026-11","value":1902000},{"period":"2026-12","value":2037000}],"latest_period":"2026-12","latest_value":2037000,"prior_value":1902000,"change_vs_prior_pct":7.1,"first_half_avg":1929000,"second_half_avg":1976000,"trend_shift_pct":2.4}],"segments":{"dimension":"channel","measure":"demos_booked","breakdown":[{"segment":"Organic Search","total":588,"rows":12,"share_pct":32.8},{"segment":"Paid Search","total":526,"rows":12,"share_pct":29.4},{"segment":"Direct","total":312,"rows":12,"share_pct":17.4},{"segment":"Events","total":214,"rows":12,"share_pct":11.9},{"segment":"Referral","total":152,"rows":12,"share_pct":8.5}]}}];
+const DEMO_BRIEF = {"title":"FY26 demand generation: flat output, sharply worse economics","situation":"Demo volume held roughly flat across FY26 \u2014 150.5 per month in H1 versus 148.2 in H2, a 1.6% decline \u2014 but the mix behind that flat line deteriorated badly. Organic Search demos fell 26.5% between halves (339 to 249) and were backfilled by Events (+61%) and Paid Search (+16.5%), the two most expensive channels in the portfolio. Those two now absorb 89.4% of the $593,800 annual spend while producing 41.3% of demos. The headline number is stable; the cost of holding it stable is not.","headline_metrics":[{"label":"Demos booked, FY26","value":"1,792","delta":"-1.6% H2 vs H1","direction":"flat"},{"label":"Blended cost per demo","value":"$331","delta":"vs $60 for organic/direct","direction":"down"},{"label":"Organic Search demos","value":"249 in H2","delta":"-26.5% from 339 in H1","direction":"down"},{"label":"Spend in Events + Paid","value":"89.4%","delta":"for 41.3% of demos","direction":"flat"},{"label":"Sourced pipeline","value":"$23.4M","delta":"39.5x blended on spend","direction":"flat"}],"findings":[{"finding":"Flat total demo volume is concealing a large channel substitution, not indicating stability.","evidence":"Monthly demos moved from a 150.5 H1 average to 148.2 in H2 (-1.6%), while underlying channels moved by -26.5% (Organic Search), +61.0% (Events) and +16.5% (Paid Search)."},{"finding":"Organic Search \u2014 the largest and cheapest source of demos \u2014 is in sustained decline.","evidence":"Organic contributed 588 demos (32.8% of the total) but fell from 339 in H1 to 249 in H2, the steepest drop of any channel. Referral also declined 14.6% (82 to 70)."},{"finding":"Nearly nine in ten dollars are going to the two least efficient channels.","evidence":"Events ($278,200, 46.9% of spend) and Paid Search ($252,480, 42.5%) together consume $530,680 of $593,800 and return 740 of 1,792 demos."},{"finding":"Cost per demo differs by more than an order of magnitude across the portfolio.","evidence":"Events cost $1,300 per demo and Paid Search $480, against $60 for Organic Search, Direct and Referral. Blended cost is $331."},{"finding":"Events carry a genuine pipeline premium, but not nearly enough to offset their cost.","evidence":"Events generate $21,000 of pipeline per demo against $12,000 elsewhere \u2014 a 1.75x premium against a 21.7x cost multiple. Pipeline-to-spend is 16.2x for Events and 25x for Paid Search, versus 200x for the organic, direct and referral group."}],"drivers":[{"hypothesis":"Organic decline is a demand or ranking problem that began in H1 and was masked by paid backfill, so it went unaddressed.","confidence":"medium","how_to_verify":"Pull Search Console impressions and average position for the same 12 months. Falling impressions indicate lost rankings or lost category demand; flat impressions with falling clicks indicate a SERP or messaging problem."},{"hypothesis":"Paid and event spend was increased reactively to defend the monthly demo target rather than as a deliberate efficiency trade.","confidence":"medium","how_to_verify":"Compare the monthly budget approvals against the monthly organic shortfall. If spend increases lag organic declines by one to two months, the pattern is reactive backfill."},{"hypothesis":"The apparent efficiency gap is partly an artifact of cost allocation, not a real difference in economics.","confidence":"high","how_to_verify":"Check how the $60 per demo figure for organic, direct and referral was derived. If it excludes content production, salaries and tooling, the true organic cost per demo is materially higher and the gap narrows."}],"actions":[{"action":"Run a root-cause analysis on the organic decline before the Q1 budget is locked.","rationale":"Organic is the single largest demo source and the one deteriorating fastest. Every month it goes undiagnosed is another month of paid backfill at 5-20x the cost per demo.","owner":"Head of Growth / SEO lead","priority":"high","effort":"medium","expected_impact":"Recovering H1 organic run-rate would restore roughly 90 demos per half at approximately $60 each, versus about $43,000 to buy the same volume through Paid Search.","by_when":"Within 3 weeks, ahead of Q1 planning"},{"action":"Put the Events budget on a pipeline-per-dollar threshold and pause any event below it.","rationale":"Events absorb 46.9% of spend at a 16.2x pipeline return against a 39.5x blended average. They are the largest single line item and the weakest performer on that measure.","owner":"VP Marketing","priority":"high","effort":"low","expected_impact":"Reclaims a share of $278,200. Cutting the weakest third would free roughly $90,000 without touching the top-performing events.","by_when":"Before the next event contract is signed this quarter"},{"action":"Rebuild the cost model so every channel carries fully loaded cost, including headcount and tooling.","rationale":"The 200x versus 16.2x comparison is currently driving a large reallocation argument on numbers that may not be like-for-like. The decision deserves a defensible denominator.","owner":"Marketing Ops","priority":"high","effort":"medium","expected_impact":"Removes the main analytical objection to reallocation and may materially change which channels look efficient.","by_when":"Within this month"},{"action":"Move a defined slice of freed event budget into organic capacity \u2014 content, technical SEO, or both \u2014 with a stated payback window.","rationale":"Organic and Direct produced 58.7% of demos on 9.1% of spend. Even heavily discounted, that is the strongest efficiency signal in the dataset.","owner":"Head of Growth","priority":"medium","effort":"medium","expected_impact":"Directionally positive, but organic demos cannot be bought at $60 on demand \u2014 model a 2-3 quarter lag before volume responds.","by_when":"Q1 budget cycle"}],"limitations":["Spend for Organic Search, Direct and Referral appears in this file as a flat $60 per demo. That is an allocation rule, not a measured cost \u2014 it almost certainly excludes salaries, content production and tooling, which means the efficiency gap versus paid channels is overstated by an unknown margin.","Pipeline is a fixed $12,000 per demo for every channel except Events at $21,000. Because the rate is constant within each channel, pipeline figures here carry no information about deal quality, size variation or conversion; they are volume restated in dollars.","There is no win-rate, close-date or revenue data. Sourced pipeline is not booked revenue, and a channel that generates cheap pipeline that never closes would look identical to one that closes reliably.","The file covers a single year with no prior-year baseline, so a genuine downward trend cannot be separated from seasonality \u2014 the Events increase in H2 in particular may simply reflect where the conference calendar falls.","Organic demand is not directly purchasable. Reallocating budget out of Events does not mechanically convert into organic demos, and the transition period would likely show a net volume decline."],"watchlist":[{"metric":"Organic Search demos per month","why":"The leading indicator of whether the decline has been arrested or is continuing to erode the cheapest source of volume.","threshold":"Two consecutive months below 40 demos triggers escalation"},{"metric":"Blended cost per demo","why":"The single number that captures whether the mix shift is still degrading portfolio economics.","threshold":"Above $360 (a 9% deterioration from $331)"},{"metric":"Events pipeline-to-spend ratio","why":"Determines whether the largest line item earns its share of budget.","threshold":"Below 15x for any individual event"},{"metric":"Total demos per month","why":"Guards against the reallocation cutting volume faster than organic recovers.","threshold":"Below 130 per month, roughly 12% under the FY26 average"}]};
+
+/* ---------- 4. render ---------- */
+
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function render() {
+  const b = S.brief;
+  const pr = p => ['high', 'medium', 'low'].includes(String(p).toLowerCase()) ? String(p).toLowerCase() : 'medium';
+  const today = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+  const src = S.profiles.map(p => `${p.file} (${p.row_count.toLocaleString()} rows)`).join(' · ');
+  const arr = x => Array.isArray(x) ? x : [];
+
+  let h = `
+  <div class="brief-head">
+    <div class="kicker">Decision Brief</div>
+    <h2>${esc(b.title || 'Untitled brief')}</h2>
+    <div class="sub">${today} &nbsp;·&nbsp; ${esc($('aud').value)} &nbsp;·&nbsp; horizon: ${esc($('horiz').value.toLowerCase())}<br>Sources: ${esc(src)}</div>
+  </div>
+
+  <section class="blk"><h3>Situation</h3><p class="lede">${esc(b.situation)}</p></section>`;
+
+  if (arr(b.headline_metrics).length) {
+    h += `<section class="blk"><h3>At a glance</h3><div class="metrics">` +
+      b.headline_metrics.map(m => `<div class="metric">
+        <div class="lbl">${esc(m.label)}</div>
+        <div class="val">${esc(m.value)}</div>
+        ${m.delta ? `<div class="dlt ${['up','down','flat'].includes(m.direction) ? m.direction : 'flat'}">${esc(m.delta)}</div>` : ''}
+      </div>`).join('') + `</div></section>`;
+  }
+
+  const tr = S.profiles.flatMap(p => p.trends)[0];
+  if (tr) {
+    h += `<section class="blk"><h3>${esc(tr.metric)} by ${esc(tr.bucket)}</h3><div class="chartbox"><canvas id="cv"></canvas></div></section>`;
+  }
+
+  if (arr(b.findings).length) {
+    h += `<section class="blk"><h3>What the data shows</h3><ul class="findings">` +
+      b.findings.map(f => `<li><strong>${esc(f.finding)}</strong>${f.evidence ? `<span class="ev">${esc(f.evidence)}</span>` : ''}</li>`).join('') +
+      `</ul></section>`;
+  }
+
+  if (arr(b.drivers).length) {
+    h += `<section class="blk"><h3>Likely drivers (hypotheses)</h3><ul class="findings">` +
+      b.drivers.map(d => `<li><strong>${esc(d.hypothesis)}</strong> <span class="chip p-${pr(d.confidence)}">${esc(d.confidence)} confidence</span><span class="ev">Verify by: ${esc(d.how_to_verify)}</span></li>`).join('') +
+      `</ul></section>`;
+  }
+
+  if (arr(b.actions).length) {
+    h += `<section class="blk"><h3>Recommended actions</h3>` +
+      b.actions.map((a, i) => `<div class="act p-${pr(a.priority)}">
+        <div class="act-top">
+          <span class="act-n">${String(i + 1).padStart(2, '0')}</span>
+          <span class="act-t">${esc(a.action)}</span>
+          <span class="chip p-${pr(a.priority)}">${esc(a.priority)}</span>
+        </div>
+        <div class="act-why">${esc(a.rationale)}</div>
+        <div class="act-meta">
+          <div><span>Owner</span> ${esc(a.owner || '—')}</div>
+          <div><span>Effort</span> ${esc(a.effort || '—')}</div>
+          <div><span>By</span> ${esc(a.by_when || '—')}</div>
+          <div><span>Expected impact</span> ${esc(a.expected_impact || '—')}</div>
+        </div>
+      </div>`).join('') + `</section>`;
+  }
+
+  if (arr(b.watchlist).length) {
+    h += `<section class="blk"><h3>What to watch next</h3><table class="watch">
+      <thead><tr><th>Metric</th><th>Why it matters</th><th>Trigger threshold</th></tr></thead><tbody>` +
+      b.watchlist.map(w => `<tr><td><strong>${esc(w.metric)}</strong></td><td>${esc(w.why)}</td><td>${esc(w.threshold)}</td></tr>`).join('') +
+      `</tbody></table></section>`;
+  }
+
+  if (arr(b.limitations).length) {
+    h += `<section class="blk"><h3>Limitations &amp; caveats</h3><ul class="risks">` +
+      b.limitations.map(l => `<li>${esc(l)}</li>`).join('') + `</ul></section>`;
+  }
+
+  h += `<details class="prof noprint"><summary>View the data profile sent to the model</summary><pre>${esc(JSON.stringify(S.profiles, null, 2))}</pre></details>
+        <div class="foot">Generated from statistical profiles of the uploaded files. Figures are model-transcribed from those profiles — spot-check anything load-bearing against the source before acting.</div>`;
+
+  $('brief').innerHTML = h;
+  $('brief').classList.add('on');
+
+  // The chart is a nice-to-have loaded from a CDN. If it is blocked, offline or
+  // slow, the brief itself must still render — never let it take the page down.
+  if (tr && typeof Chart === 'undefined') {
+    const box = document.querySelector('.chartbox');
+    if (box) box.innerHTML = '<div style="color:var(--faint);font-size:12.5px;padding:8px">Chart unavailable offline — figures below are unaffected.</div>';
+  } else if (tr) try {
+    if (S.chart) S.chart.destroy();
+    S.chart = new Chart($('cv'), {
+      type: 'line',
+      data: {
+        labels: tr.series.map(p => p.period),
+        datasets: [{
+          data: tr.series.map(p => p.value),
+          borderColor: '#b4532a', backgroundColor: 'rgba(180,83,42,.10)',
+          borderWidth: 2, fill: true, tension: .25,
+          pointRadius: 3, pointBackgroundColor: '#b4532a'
+        }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { grid: { display: false }, ticks: { color: '#6b6560', font: { size: 11 }, maxRotation: 45 } },
+          y: { grid: { color: '#f0ece8' }, ticks: { color: '#6b6560', font: { size: 11 } }, beginAtZero: false }
+        }
+      }
+    });
+  } catch (e) {
+    const box = document.querySelector('.chartbox');
+    if (box) box.innerHTML = '<div style="color:var(--faint);font-size:12.5px;padding:8px">Chart could not be drawn — figures below are unaffected.</div>';
+  }
+}
+
+/* ---------- export ---------- */
+
+function toMarkdown() {
+  const b = S.brief; if (!b) return '';
+  const arr = x => Array.isArray(x) ? x : [];
+  let m = `# ${b.title}\n\n*${new Date().toLocaleDateString()} · ${$('aud').value} · horizon: ${$('horiz').value.toLowerCase()}*\n\n`;
+  m += `**Sources:** ${S.profiles.map(p => `${p.file} (${p.row_count} rows)`).join('; ')}\n\n`;
+  m += `## Situation\n\n${b.situation}\n\n`;
+  if (arr(b.headline_metrics).length) {
+    m += `## At a glance\n\n| Metric | Value | Change |\n|---|---|---|\n`;
+    b.headline_metrics.forEach(x => m += `| ${x.label} | ${x.value} | ${x.delta || '—'} |\n`);
+    m += `\n`;
+  }
+  if (arr(b.findings).length) {
+    m += `## What the data shows\n\n`;
+    b.findings.forEach(f => m += `- **${f.finding}**\n  - ${f.evidence}\n`);
+    m += `\n`;
+  }
+  if (arr(b.drivers).length) {
+    m += `## Likely drivers (hypotheses)\n\n`;
+    b.drivers.forEach(d => m += `- **${d.hypothesis}** *(${d.confidence} confidence)*\n  - Verify by: ${d.how_to_verify}\n`);
+    m += `\n`;
+  }
+  if (arr(b.actions).length) {
+    m += `## Recommended actions\n\n`;
+    b.actions.forEach((a, i) => {
+      m += `### ${i + 1}. ${a.action}  \`${String(a.priority).toUpperCase()}\`\n\n${a.rationale}\n\n`;
+      m += `| Owner | Effort | By when | Expected impact |\n|---|---|---|---|\n`;
+      m += `| ${a.owner || '—'} | ${a.effort || '—'} | ${a.by_when || '—'} | ${a.expected_impact || '—'} |\n\n`;
+    });
+  }
+  if (arr(b.watchlist).length) {
+    m += `## What to watch next\n\n| Metric | Why it matters | Trigger threshold |\n|---|---|---|\n`;
+    b.watchlist.forEach(w => m += `| ${w.metric} | ${w.why} | ${w.threshold} |\n`);
+    m += `\n`;
+  }
+  if (arr(b.limitations).length) {
+    m += `## Limitations & caveats\n\n`;
+    b.limitations.forEach(l => m += `- ${l}\n`);
+  }
+  return m;
+}
+
+function dlMarkdown() {
+  const blob = new Blob([toMarkdown()], { type: 'text/markdown' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = (S.brief?.title || 'decision-brief').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.md';
+  a.click(); URL.revokeObjectURL(a.href);
+}
+
+function copyMarkdown() { navigator.clipboard.writeText(toMarkdown()); }
+
+/* ---------- file intake ---------- */
+
+function status(on, txt) { $('status').classList.toggle('on', on); if (txt) $('statusTxt').textContent = txt; }
+function err(msg) { $('err').textContent = msg; $('err').classList.toggle('on', !!msg); }
+
+function renderFiles() {
+  $('files').innerHTML = S.files.map((f, i) => `
+    <div class="file-row ${f.ok ? '' : 'bad'}">
+      <span class="nm">${esc(f.name)}</span>
+      <span class="meta">${f.ok ? `${f.rows.length - 1} rows · ${f.rows[0].length} cols` : esc(f.note)}</span>
+      <span class="rm" data-i="${i}">×</span>
+    </div>`).join('');
+  $('files').querySelectorAll('.rm').forEach(el =>
+    el.onclick = () => { S.files.splice(+el.dataset.i, 1); renderFiles(); });
+  const n = S.files.filter(f => f.ok).length;
+  $('go').disabled = n === 0;
+  $('hint').textContent = n ? `${n} file${n > 1 ? 's' : ''} ready.` : 'Add at least one CSV to begin.';
+}
+
+async function addFiles(list) {
+  err('');
+  for (const file of list) {
+    const ext = file.name.split('.').pop().toLowerCase();
+    if (!['csv', 'tsv', 'txt'].includes(ext)) {
+      S.files.push({ name: file.name, ok: false, note: `.${ext} — convert to CSV in chat first` });
+      continue;
+    }
+    try {
+      const text = await file.text();
+      const rows = parseDelimited(text, detectDelim(text));
+      if (rows.length < 2) { S.files.push({ name: file.name, ok: false, note: 'no data rows found' }); continue; }
+      S.files.push({ name: file.name, ok: true, rows });
+    } catch (e) {
+      S.files.push({ name: file.name, ok: false, note: 'could not read file' });
+    }
+  }
+  renderFiles();
+}
+
+const drop = $('drop');
+drop.onclick = () => $('picker').click();
+$('picker').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
+['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => addFiles([...e.dataTransfer.files]));
+$('go').onclick = run;
+$('forget').onclick = () => { $('key').value = ''; err(''); };
+
+$('sample').onclick = () => {
+  S.profiles = DEMO_PROFILE;
+  S.brief = DEMO_BRIEF;
+  $('ctx').value = 'Monthly demo bookings, acquisition spend and sourced pipeline by channel for FY26. We are deciding how to reallocate next quarter\u2019s demand-gen budget across channels.';
+  err('');
+  render();
+  $('exports').style.display = 'flex';
+  $('brief').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+};
+
+$('demo').onclick = () => {
+  const chans = ['Organic Search', 'Paid Search', 'Direct', 'Referral', 'Events'];
+  const base = { 'Organic Search': 62, 'Paid Search': 38, 'Direct': 25, 'Referral': 14, 'Events': 9 };
+  const drift = { 'Organic Search': -2.4, 'Paid Search': 1.1, 'Direct': 0.2, 'Referral': -0.3, 'Events': 1.6 };
+  let csv = 'month,channel,demos_booked,spend_usd,pipeline_usd\n';
+  for (let m = 0; m < 12; m++) {
+    const label = `2026-${String(m + 1).padStart(2, '0')}-01`;
+    chans.forEach(c => {
+      const d = Math.max(2, Math.round(base[c] + drift[c] * m + (Math.sin(m * 1.7 + c.length) * 4)));
+      const spend = c.startsWith('Paid') ? d * 480 : c === 'Events' ? d * 1300 : d * 60;
+      csv += `${label},${c},${d},${spend},${d * (c === 'Events' ? 21000 : 12000)}\n`;
+    });
+  }
+  addFiles([new File([csv], 'demo-bookings-fy26.csv', { type: 'text/csv' })]);
+  $('ctx').value = 'Monthly demo bookings, acquisition spend and sourced pipeline by channel for FY26. We are deciding how to reallocate next quarter’s demand-gen budget across channels.';
+};
+</script>
+</body>
+</html>
